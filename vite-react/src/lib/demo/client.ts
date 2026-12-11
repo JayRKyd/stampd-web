@@ -237,6 +237,20 @@ function personForPin(d: Db, pin: string): Person {
 
 const lastStamped: Record<string, number> = {}
 
+// The card a typed counter code points at. A code just issued in this demo
+// answers as the real thing would (not claimed yet); any other full code
+// lands on one of the cards customers already hold.
+function demoGiftCard(d: Db, raw: unknown): Row | null | 'bad' {
+  const clean = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (clean.length !== 8 && !/^\d{6}$/.test(clean)) return 'bad'
+  const own = d.gift.cards.find(c => String(c.code ?? c.claim_code ?? '').replace('-', '') === clean)
+  if (own) return own
+  const held = d.gift.cards.filter(c => c.status === 'active' && c.balance_cents > 0)
+  if (!held.length) return null
+  const n = clean.split('').reduce((t, ch) => t + ch.charCodeAt(0), 0)
+  return held[n % held.length]
+}
+
 const RPC: Record<string, (d: Db, a: Row) => any> = {
   get_merchant_customers: (d) => crm(d),
   find_my_customer_by_pin: (d, a) => d.people.find(p => p.pin === String(a.p_pin))?.user_id ?? null,
@@ -290,8 +304,13 @@ const RPC: Record<string, (d: Db, a: Row) => any> = {
         outstanding_cents: open.reduce((n, c) => n + c.balance_cents, 0), outstanding_count: open.length,
         issued_month_cents: sum(issued), issued_month_count: issued.length,
         used_month_cents: sum(used), used_month_count: used.length,
+        completed_count: d.gift.cards.filter(c => c.status === 'used').length,
+        cancelled_count: d.gift.cards.filter(c => c.status === 'void').length,
       },
-      cards: open, events: d.gift.events,
+      cards: open.map(c => ({ ...c, code: c.code ?? c.claim_code ?? null })),
+      closed_cards: d.gift.cards.filter(c => c.status === 'used' || c.status === 'void')
+        .map(c => ({ ...c, code: c.code ?? c.claim_code ?? null, closed_at: c.closed_at ?? c.created_at })),
+      events: d.gift.events,
     }
   },
   issue_gift_card: (d, a) => {
@@ -321,23 +340,23 @@ const RPC: Record<string, (d: Db, a: Row) => any> = {
     c.email_to = to
     return { ok: true, email_to: to }
   },
+  // Any well-formed code finds a card, so a visitor never hits a dead end
   lookup_gift_card_code: (d, a) => {
-    const digits = String(a.p_code ?? '').replace(/\D/g, '')
-    if (digits.length !== 6) return { ok: false, error: 'bad_code' }
-    const held = d.gift.cards.filter(c => c.status === 'active' && c.balance_cents > 0)
-    if (!held.length) return { ok: false, error: 'code_not_found' }
-    const c = held[Number(digits) % held.length]
+    const c = demoGiftCard(d, a.p_code)
+    if (c === 'bad') return { ok: false, error: 'bad_code' }
+    if (!c) return { ok: false, error: 'code_not_found' }
+    if (c.status === 'unclaimed') return { ok: false, error: 'not_claimed' }
     return { ok: true, card_id: c.id, holder_name: c.holder_name, from_name: c.from_name, balance_cents: c.balance_cents, amount_cents: c.amount_cents, created_at: c.created_at }
   },
   redeem_gift_card: (d, a) => {
-    const digits = String(a.p_code ?? '').replace(/\D/g, '')
-    const held = d.gift.cards.filter(c => c.status === 'active' && c.balance_cents > 0)
-    if (!held.length) return { ok: false, error: 'code_not_found' }
-    const c = held[Number(digits) % held.length]
+    const c = demoGiftCard(d, a.p_code)
+    if (c === 'bad') return { ok: false, error: 'bad_code' }
+    if (!c) return { ok: false, error: 'code_not_found' }
+    if (c.status === 'unclaimed') return { ok: false, error: 'not_claimed' }
     const cents = Number(a.p_amount_cents)
     if (cents > c.balance_cents) return { ok: false, error: 'insufficient', balance_cents: c.balance_cents, holder_name: c.holder_name }
     c.balance_cents -= cents
-    if (c.balance_cents === 0) c.status = 'used'
+    if (c.balance_cents === 0) { c.status = 'used'; c.closed_at = iso(Date.now()) }
     d.gift.events.unshift({
       id: newId('ge'), type: 'redeem', amount_cents: cents, balance_after_cents: c.balance_cents, created_at: iso(Date.now()),
       staff_name: d.tables.staff.find(s => s.id === a.p_staff_id)?.name ?? null, card_id: c.id, for_name: c.for_name, from_name: c.from_name, holder_name: c.holder_name,
@@ -348,6 +367,7 @@ const RPC: Record<string, (d: Db, a: Row) => any> = {
     const c = d.gift.cards.find(x => x.id === a.p_card_id)
     if (!c) return { ok: false, error: 'not_voidable' }
     c.status = 'void'
+    c.closed_at = iso(Date.now())
     d.gift.events.unshift({
       id: newId('ge'), type: 'void', amount_cents: c.balance_cents, balance_after_cents: 0, created_at: iso(Date.now()),
       staff_name: null, card_id: c.id, for_name: c.for_name, from_name: c.from_name, holder_name: c.holder_name,

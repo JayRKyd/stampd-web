@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertCircle, Check, CheckCircle2, Copy, Gift, Lock, Share2, Trash2 } from 'lucide-react'
+import { AlertCircle, Ban, Check, CheckCircle2, Copy, Gift, Lock, Share2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { money, toCents, explainGiftError, giftShareMessage } from '@/lib/giftCards'
+import { money, toCents, explainGiftError, giftShareMessage, cleanCounterCode, showCounterCode, counterCodeReady } from '@/lib/giftCards'
 import { GiftCardFace } from '@/components/GiftCardFace'
 
 // Gift cards for the merchant portal and the admin panel. Three jobs:
@@ -333,7 +333,7 @@ export function GiftCardIssue({ merchantId, merchantName, admin = false }: { mer
             <div className="rounded-xl border border-dashed border-brand-300 bg-brand-50/50 p-5 text-center mb-4">
               <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1">Gift card code</p>
               <p className="text-[36px] font-bold tracking-[0.18em] text-brand-600 font-mono">{issued.claimCode}</p>
-              <p className="text-[12px] text-gray-500 mt-1">Whoever types this into Stampd gets the card. One use.</p>
+              <p className="text-[12px] text-gray-500 mt-1">Whoever adds this to Stampd first gets the card. It's the same code they show here to spend it.</p>
             </div>
 
             <div className="flex gap-2">
@@ -473,21 +473,23 @@ export function GiftCardRedeem({ merchantId, admin = false }: { merchantId: stri
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ holder: string; taken: number; left: number; usedUp: boolean; stamped: boolean } | null>(null)
 
-  const lookup = useCallback(async (digits: string) => {
+  const lookup = useCallback(async (value: string) => {
     setLooking(true)
     setError('')
-    const { data, error: err } = await createClient().rpc('lookup_gift_card_code', { p_merchant_id: merchantId, p_code: digits })
+    const { data, error: err } = await createClient().rpc('lookup_gift_card_code', { p_merchant_id: merchantId, p_code: value })
     setLooking(false)
     if (err || !data?.ok) { setFound(null); setError(explainGiftError(data?.error)); return }
     setFound(data as Found)
   }, [merchantId])
 
+  // The card's own code is 8 letters and numbers. It looks itself up once
+  // it's all there; the older six-digit code needs the button.
   const onCode = (v: string) => {
-    const digits = v.replace(/\D/g, '').slice(0, 6)
-    setCode(digits)
+    const clean = cleanCounterCode(v)
+    setCode(clean)
     setFound(null)
     setError('')
-    if (digits.length === 6) lookup(digits)
+    if (clean.length === 8) lookup(clean)
   }
 
   const cents = toCents(amount)
@@ -506,7 +508,11 @@ export function GiftCardRedeem({ merchantId, admin = false }: { merchantId: stri
       if (data?.error === 'insufficient') {
         setError(`Only ${money(data.balance_cents)} left on ${data.holder_name || 'this'} card. Nothing was taken. Type ${money(data.balance_cents)} or less.`)
         setFound(f => f ? { ...f, balance_cents: data.balance_cents } : f)
-      } else setError(explainGiftError(data?.error))
+      } else {
+        // Not a card that can be spent (not claimed, cancelled, used up): back to the code
+        if (['not_claimed', 'void', 'used_up', 'code_not_found', 'expired', 'bad_code'].includes(data?.error)) setFound(null)
+        setError(explainGiftError(data?.error))
+      }
       return
     }
     setDone({ holder: data.holder_name, taken: data.taken_cents, left: data.balance_cents, usedUp: !!data.used_up, stamped: !!data.stamped })
@@ -522,7 +528,7 @@ export function GiftCardRedeem({ merchantId, admin = false }: { merchantId: stri
         <div className="inline-flex h-16 w-16 items-center justify-center rounded-full mb-4 bg-green-100"><CheckCircle2 size={30} className="text-green-600" /></div>
         <h3 className="text-[20px] font-bold text-gray-900 tracking-[-0.02em] mb-1">{money(done.taken)} taken</h3>
         <p className="text-[14px] text-gray-600 mb-1">
-          {done.holder} · {done.usedUp ? <span className="font-semibold text-gray-900">card used up</span> : <><span className="font-semibold text-gray-900">{money(done.left)}</span> left</>}
+          {done.holder} · {done.usedUp ? <span className="font-semibold text-gray-900">card completed</span> : <><span className="font-semibold text-gray-900">{money(done.left)}</span> left</>}
         </p>
         <p className="text-[13px] text-gray-500">Their phone shows the new balance{done.stamped ? ', and they got a stamp for the visit' : ''}.</p>
         {staff.selected && <p className="text-[12px] text-gray-400 mt-1">by {staff.selected.name}</p>}
@@ -536,23 +542,20 @@ export function GiftCardRedeem({ merchantId, admin = false }: { merchantId: stri
       <StaffPicker s={staff} label="Redeeming as" />
 
       <div>
-        <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider text-center mb-3">Gift card code <span className="normal-case font-medium text-gray-300">· on the customer's screen, changes every minute</span></p>
-        <div className="relative mx-auto w-fit">
-          <div className="flex gap-2">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className={`h-14 w-11 sm:w-12 rounded-xl border-[1.5px] flex items-center justify-center text-[22px] font-bold ${
-                code[i] ? 'border-brand-500 bg-brand-50 text-brand-600' : i === code.length ? 'border-brand-400 bg-brand-50/40' : 'border-gray-200 bg-gray-50 text-gray-300'
-              }`}>{code[i] ?? ''}</div>
-            ))}
-          </div>
+        <label htmlFor="gc-code" className="block text-[11px] font-semibold text-gray-400 uppercase tracking-wider text-center mb-3">Gift card code</label>
+        <form onSubmit={e => { e.preventDefault(); if (counterCodeReady(code) && !looking) lookup(code) }} className="flex gap-2 max-w-sm mx-auto">
           <input
-            type="text" inputMode="numeric" autoComplete="one-time-code" value={code} autoFocus
-            onChange={e => onCode(e.target.value)}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            aria-label="Gift card code"
+            id="gc-code" type="text" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus
+            value={showCounterCode(code)} onChange={e => onCode(e.target.value)} placeholder="XXXX-XXXX"
+            className="flex-1 min-w-0 h-14 rounded-xl border-[1.5px] border-gray-200 bg-gray-50 text-center text-[24px] font-bold font-mono tracking-[0.16em] text-brand-600 focus:outline-none focus:border-brand-500 placeholder:text-gray-300"
           />
-        </div>
-        {looking && <p className="text-[12px] text-gray-400 text-center mt-3">Looking up the card…</p>}
+          {!found && code.length !== 8 && (
+            <button type="submit" disabled={!counterCodeReady(code) || looking} className="h-14 px-4 rounded-xl border border-gray-200 text-[13px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 whitespace-nowrap">Look up</button>
+          )}
+        </form>
+        <p className="text-[12px] text-gray-400 text-center mt-3">
+          {looking ? 'Looking up the card…' : 'The code on their gift card in the Stampd app. The same one they were given when it was bought.'}
+        </p>
       </div>
 
       {found && (
@@ -608,10 +611,11 @@ export function GiftCardRedeem({ merchantId, admin = false }: { merchantId: stri
 }
 
 // ── Outstanding & history ─────────────────────────────────────────────────
-interface Summary { outstanding_cents: number; outstanding_count: number; issued_month_cents: number; issued_month_count: number; used_month_cents: number; used_month_count: number }
+interface Summary { outstanding_cents: number; outstanding_count: number; issued_month_cents: number; issued_month_count: number; used_month_cents: number; used_month_count: number; completed_count?: number; cancelled_count?: number }
 interface OpenCard {
   id: string; for_name: string | null; from_name: string | null; amount_cents: number; balance_cents: number; status: string
-  claim_code: string | null; holder_name: string | null; created_at: string; expires_at: string | null
+  claim_code: string | null; code?: string | null; holder_name: string | null; created_at: string; expires_at: string | null
+  closed_at?: string | null; void_reason?: string | null
   email_to?: string | null; email_send_at?: string | null; email_sent_at?: string | null; email_last_error?: string | null
 }
 interface Ev { id: string; type: 'issue' | 'claim' | 'redeem' | 'void'; amount_cents: number | null; balance_after_cents: number | null; created_at: string; staff_name: string | null; card_id: string; for_name: string | null; from_name: string | null; holder_name: string | null }
@@ -619,6 +623,8 @@ interface Ev { id: string; type: 'issue' | 'claim' | 'redeem' | 'void'; amount_c
 export function GiftCardHistory({ merchantId }: { merchantId: string }) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [cards, setCards] = useState<OpenCard[]>([])
+  const [closed, setClosed] = useState<OpenCard[]>([])
+  const [show, setShow] = useState<'open' | 'completed' | 'cancelled'>('open')
   const [events, setEvents] = useState<Ev[]>([])
   const [loading, setLoading] = useState(true)
   const [voiding, setVoiding] = useState<string | null>(null)
@@ -628,6 +634,7 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
     if (data?.ok) {
       setSummary(data.summary)
       setCards(data.cards ?? [])
+      setClosed(data.closed_cards ?? [])
       setEvents(data.events ?? [])
     }
     setLoading(false)
@@ -637,7 +644,7 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
 
   const voidCard = async (c: OpenCard) => {
     const who = c.holder_name ?? c.for_name ?? 'this card'
-    const reason = window.prompt(`Cancel the ${money(c.balance_cents)} card for ${who}? This can't be undone. Reason (optional):`)
+    const reason = window.prompt(`Cancel the ${money(c.balance_cents)} card for ${who}? Use this for a card issued by mistake. It can't be spent after this and can't be undone. It stays on record under Cancelled. Reason (optional):`)
     if (reason === null) return
     setVoiding(c.id)
     const { data } = await createClient().rpc('void_gift_card', { p_card_id: c.id, p_reason: reason })
@@ -646,6 +653,15 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
   }
 
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+  const completed = closed.filter(c => c.status === 'used')
+  const cancelled = closed.filter(c => c.status === 'void')
+  const shown = show === 'open' ? cards : show === 'completed' ? completed : cancelled
+  const tabs = [
+    { key: 'open' as const, label: 'Open', count: cards.length },
+    { key: 'completed' as const, label: 'Completed', count: summary?.completed_count ?? completed.length },
+    { key: 'cancelled' as const, label: 'Cancelled', count: summary?.cancelled_count ?? cancelled.length },
+  ]
 
   if (loading) return <div className="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin mx-auto my-16" />
 
@@ -671,12 +687,23 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
       <p className="text-[12px] text-gray-500 -mt-2">Outstanding is money customers have paid you and not used yet. Your accountant will ask for it at year end.</p>
 
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-          <h3 className="text-[14px] font-semibold text-gray-900">Open cards</h3>
-          <span className="text-[12px] text-gray-400">{cards.length}</span>
+        <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
+          <h3 className="text-[14px] font-semibold text-gray-900">Cards</h3>
+          <div className="flex gap-1 bg-gray-50 border border-gray-200 rounded-lg p-1" role="tablist" aria-label="Which cards to show">
+            {tabs.map(t => (
+              <button key={t.key} type="button" role="tab" aria-selected={show === t.key} onClick={() => setShow(t.key)}
+                className={`px-3 py-1.5 rounded-md text-[12px] font-semibold ${show === t.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}>
+                {t.label} <span className="font-normal text-gray-400">{t.count}</span>
+              </button>
+            ))}
+          </div>
         </div>
-        {cards.length === 0 ? (
-          <p className="px-5 py-8 text-[13px] text-gray-400 text-center">No open gift cards. Issue one from the Issue page.</p>
+        {shown.length === 0 ? (
+          <p className="px-5 py-8 text-[13px] text-gray-400 text-center">
+            {show === 'open' ? 'No open gift cards. Issue one from the Issue page.'
+              : show === 'completed' ? 'No completed cards yet. A card moves here once every dollar on it has been used.'
+              : 'No cancelled cards.'}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
@@ -684,19 +711,20 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
                 <tr className="bg-gray-50 text-gray-500 text-left">
                   <th className="px-5 py-2.5 font-medium">Card</th>
                   <th className="px-5 py-2.5 font-medium">Status</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Balance</th>
-                  <th className="px-5 py-2.5 font-medium">Issued</th>
+                  <th className="px-5 py-2.5 font-medium text-right">{show === 'open' ? 'Balance' : 'Amount'}</th>
+                  <th className="px-5 py-2.5 font-medium">{show === 'open' ? 'Issued' : show === 'completed' ? 'Completed' : 'Cancelled'}</th>
                   <th className="px-5 py-2.5"></th>
                 </tr>
               </thead>
               <tbody>
-                {cards.map(c => (
+                {shown.map(c => (
                   <tr key={c.id} className="border-t border-gray-100">
                     <td className="px-5 py-3">
                       <span className="font-semibold text-gray-900">{c.holder_name ?? (c.for_name ? `For ${c.for_name}` : 'Gift card')}</span>
                       {c.from_name && <span className="text-gray-400"> · from {c.from_name}</span>}
-                      {c.claim_code && <span className="block font-mono text-[11px] text-gray-400 mt-0.5">{c.claim_code}</span>}
-                      {c.email_to && (
+                      {(c.code ?? c.claim_code) && <span className="block font-mono text-[11px] text-gray-400 mt-0.5">{c.code ?? c.claim_code}</span>}
+                      {c.status === 'void' && c.void_reason && <span className="block text-[11px] text-gray-400 mt-0.5">Reason: {c.void_reason}</span>}
+                      {show === 'open' && c.email_to && (
                         <span className={`block text-[11px] mt-0.5 ${c.email_last_error ? 'text-red-600' : 'text-gray-400'}`}>
                           {c.email_last_error ? `Email to ${c.email_to} failed`
                             : c.email_sent_at ? `Emailed to ${c.email_to}`
@@ -706,22 +734,32 @@ export function GiftCardHistory({ merchantId }: { merchantId: string }) {
                       )}
                     </td>
                     <td className="px-5 py-3">
-                      {c.status === 'unclaimed'
-                        ? <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Not claimed yet</span>
+                      {c.status === 'unclaimed' ? <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Not claimed yet</span>
+                        : c.status === 'used' ? <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">Completed</span>
+                        : c.status === 'void' ? <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700">Cancelled</span>
                         : <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-green-50 text-green-700">Active</span>}
                     </td>
-                    <td className="px-5 py-3 text-right font-semibold text-gray-900">{money(c.balance_cents)}<span className="text-gray-400 font-normal"> of {money(c.amount_cents)}</span></td>
-                    <td className="px-5 py-3 text-gray-500 whitespace-nowrap">{new Date(c.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
+                    <td className="px-5 py-3 text-right font-semibold text-gray-900">
+                      {show === 'open'
+                        ? <>{money(c.balance_cents)}<span className="text-gray-400 font-normal"> of {money(c.amount_cents)}</span></>
+                        : money(c.amount_cents)}
+                    </td>
+                    <td className="px-5 py-3 text-gray-500 whitespace-nowrap">{new Date((show === 'open' ? c.created_at : c.closed_at) ?? c.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
                     <td className="px-5 py-3 text-right">
-                      <button type="button" onClick={() => voidCard(c)} disabled={voiding === c.id} title="Cancel this card" className="inline-flex items-center gap-1 text-[12px] font-medium text-gray-400 hover:text-red-600 disabled:opacity-50">
-                        <Trash2 size={13} /> Cancel
-                      </button>
+                      {show === 'open' && (
+                        <button type="button" onClick={() => voidCard(c)} disabled={voiding === c.id} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] font-semibold text-gray-600 hover:border-red-300 hover:text-red-600 disabled:opacity-50 whitespace-nowrap">
+                          <Ban size={13} /> Cancel card
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+        {show === 'open' && cards.length > 0 && (
+          <p className="px-5 py-3 border-t border-gray-100 text-[12px] text-gray-500">Issued one by mistake? Use <b>Cancel card</b>. Nothing is deleted: it moves to Cancelled and stays on record.</p>
         )}
       </div>
 
@@ -779,7 +817,7 @@ export function GiftCardsWorkspace({
 }) {
   const titles: Record<GiftSection, [string, string]> = {
     issue: ['Issue a gift card', `Cash now, visit later. The customer pays ${merchantName} at the counter; Stampd keeps the balance and hands you a code to give them.`],
-    redeem: ['Redeem a gift card', 'Same as a stamp: the customer shows a code, you type it in. Add the amount and you\'re done.'],
+    redeem: ['Redeem a gift card', 'The customer shows the code on their gift card in the Stampd app. Type it in, add the amount and you\'re done.'],
     history: ['Outstanding & history', 'Every card issued, used and cancelled, and what\'s still to be used.'],
   }
   const [title, sub] = titles[section]
