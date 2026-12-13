@@ -5,7 +5,7 @@ const SUPPORT_EMAIL = 'support@stampdbahamas.com'
 export default function Privacy() {
   return (
     <LegalLayout title="Privacy Policy" lastUpdated="July 18, 2026">
-      <p className="text-[15px] text-gray-600 leading-relaxed">
+      <p>
         Stampd Bahamas ("Stampd", "we", "us") is a digital loyalty platform operated by Rykno Tech
         Solutions in The Bahamas. This policy explains what information we collect when you use the
         Stampd app or website, how we use it, and the choices you have. By creating an account you
@@ -27,7 +27,7 @@ export default function Privacy() {
         </p>
       </Section>
 
-      <Section heading="What merchants can see">
+      <Section heading="What merchants can see" highlight="The part that matters most">
         <p>
           This is the most important thing to understand. When you show your PIN to a business so they
           can stamp you, that business can see your <strong>name</strong> and your <strong>loyalty
@@ -99,7 +99,7 @@ export default function Privacy() {
           'Access or update your name from the Profile screen.',
           'Turn notifications on or off in your device settings.',
           'Delete your account and associated data at any time from the app.',
-          <>Contact us with any privacy question at <a className="text-brand-600 font-medium hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</>,
+          <>Contact us with any privacy question at <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</>,
         ]} />
       </Section>
 
@@ -114,7 +114,7 @@ export default function Privacy() {
       <Section heading="Contact us">
         <p>
           Questions about this policy or your information? Email{' '}
-          <a className="text-brand-600 font-medium hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </Section>
     </LegalLayout>

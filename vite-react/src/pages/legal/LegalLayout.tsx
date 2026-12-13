@@ -1,8 +1,10 @@
-import { Link } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { SiteShell } from '@/components/site/SiteShell'
 
-// Shared chrome for the Privacy Policy and Terms pages — a clean, readable
-// document layout that Apple's reviewers and real users can both open.
+// The reading layout for Privacy, Terms and Delete your account: a big title,
+// the sections listed down the side, and the text at a comfortable width.
+// It has to stand on its own for app store reviewers and for someone who
+// lands here from a link in the app.
 export function LegalLayout({
   title, lastUpdated, children,
 }: {
@@ -10,51 +12,65 @@ export function LegalLayout({
   lastUpdated: string
   children: React.ReactNode
 }) {
+  const prose = useRef<HTMLElement>(null)
+  const [headings, setHeadings] = useState<string[]>([])
+
+  // "On this page" is read off the headings, so a section added to a
+  // document shows up here without anyone remembering to list it
+  useEffect(() => {
+    const found = Array.from(prose.current?.querySelectorAll('h2') ?? []).map(h => h.textContent ?? '')
+    setHeadings(found)
+    window.scrollTo(0, 0)
+  }, [title])
+
+  const jump = (i: number) => {
+    const calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    prose.current?.querySelectorAll('h2')[i]?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
+  }
+
   return (
-    <div className="min-h-dvh bg-gray-50">
-      {/* Top bar */}
-      <header className="border-b border-gray-200 bg-white">
-        <div className="max-w-[760px] mx-auto px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="h-10 overflow-hidden flex items-center">
-            <img src="/icon-banner.png" alt="Stampd Bahamas" className="h-16 w-auto max-w-none -ml-2" />
-          </Link>
-          <Link
-            to="/"
-            className="flex items-center gap-1.5 text-[13px] font-medium text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft size={15} /> Back to site
-          </Link>
-        </div>
-      </header>
-
-      {/* Document */}
-      <main className="max-w-[760px] mx-auto px-6 py-12">
-        <h1 className="text-[30px] sm:text-[34px] font-bold text-gray-900 tracking-[-0.02em]">{title}</h1>
-        <p className="text-[13px] text-gray-500 mt-2">Last updated: {lastUpdated}</p>
-        <div className="mt-8 space-y-1">{children}</div>
-
-        <div className="mt-14 pt-6 border-t border-gray-200 text-[13px] text-gray-500">
-          © {new Date().getFullYear()} Stampd Bahamas · Product of Rykno Tech Solutions
-        </div>
+    <SiteShell>
+      <main>
+        <section className="doc-head">
+          <div className="wrap">
+            <h1 className="big">{title}</h1>
+            <p>Last updated {lastUpdated}</p>
+          </div>
+        </section>
+        <section className="doc">
+          <div className="wrap">
+            <nav className="toc" aria-label="On this page">
+              <b>On this page</b>
+              {headings.map((h, i) => <button key={h} type="button" onClick={() => jump(i)}>{h}</button>)}
+            </nav>
+            <article className="prose" ref={prose}>{children}</article>
+          </div>
+        </section>
       </main>
-    </div>
+    </SiteShell>
   )
 }
 
-// Readable typographic primitives so each document stays legible in JSX.
-export function Section({ heading, children }: { heading: string; children: React.ReactNode }) {
+// `highlight` lifts the one section a reader must not miss into its own block,
+// with a short label above the heading.
+export function Section({ heading, highlight, children }: { heading: string; highlight?: string; children: React.ReactNode }) {
+  if (highlight) {
+    return (
+      <div className="keypart">
+        <small>{highlight}</small>
+        <h2>{heading}</h2>
+        {children}
+      </div>
+    )
+  }
   return (
-    <section className="pt-6">
-      <h2 className="text-[18px] font-semibold text-gray-900 tracking-[-0.01em] mb-2">{heading}</h2>
-      <div className="space-y-3 text-[15px] text-gray-600 leading-relaxed">{children}</div>
-    </section>
+    <>
+      <h2>{heading}</h2>
+      {children}
+    </>
   )
 }
 
 export function Bullets({ items }: { items: React.ReactNode[] }) {
-  return (
-    <ul className="list-disc pl-5 space-y-1.5 text-[15px] text-gray-600 leading-relaxed">
-      {items.map((it, i) => <li key={i}>{it}</li>)}
-    </ul>
-  )
+  return <ul>{items.map((it, i) => <li key={i}>{it}</li>)}</ul>
 }

@@ -12,6 +12,7 @@ import ResetPassword from '@/pages/auth/ResetPassword';
 import Confirmed from '@/pages/auth/Confirmed';
 import Privacy from '@/pages/legal/Privacy';
 import Terms from '@/pages/legal/Terms';
+import DeleteAccount from '@/pages/legal/DeleteAccount';
 import NotFound from '@/pages/NotFound';
 import Dashboard from '@/pages/dashboard/Dashboard';
 import Stamp from '@/pages/dashboard/Stamp';
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="/confirmed" element={<Confirmed />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+        <Route path="/delete-account" element={<DeleteAccount />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/gift/:code" element={<Gift />} />
         <Route path="/g/:code" element={<Gift />} />

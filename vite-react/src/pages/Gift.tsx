@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { useParams } from 'react-router-dom'
-import { Gift as GiftIcon, Smartphone } from 'lucide-react'
+import { Smartphone } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/support'
-import { GiftCardFace } from '@/components/GiftCardFace'
+import { isLightColor, shade } from '@/lib/cardPreview'
+import { SiteShell } from '@/components/site/SiteShell'
 
 // The link in the gift card email or message. Shows the gift before anyone is
-// asked to sign up, then points at the app.
+// asked to sign up, then points at the app. The page takes the colour of the
+// business that sold the card.
 
 interface Preview {
   business_name: string; logo_url: string | null; card_color: string
@@ -14,7 +17,11 @@ interface Preview {
   amount_cents: number; status: string; expires_at: string | null
 }
 
+const CREAM = '#f7f2e8'
+const NIGHT = '#1a2b2a'
+const TEAL = '#00605a'
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
+const dollars = (cents: number) => (cents % 100 === 0 ? `$${cents / 100}` : money(cents))
 
 export default function Gift() {
   const { code = '' } = useParams<{ code: string }>()
@@ -32,69 +39,79 @@ export default function Gift() {
 
   const p = preview && preview !== 'missing' ? preview : null
   const claimed = p ? p.status !== 'unclaimed' : false
-  const title = p
-    ? claimed
-      ? 'This gift card has already been added.'
-      : `${money(p.amount_cents)} at ${p.business_name}, waiting for you.`
-    : 'Someone sent you a gift card on Stampd.'
+  const shop = p?.business_name ?? 'the business'
+
+  // The page is the business's colour; the card is the opposite so it stands off it
+  const bg = p && /^#[0-9a-fA-F]{6}$/.test(p.card_color ?? '') ? p.card_color : TEAL
+  const ink = isLightColor(bg) ? NIGHT : CREAM
+  const vars = {
+    '--bg': bg, '--ink': ink, '--card': ink, '--card-ink': bg, '--drop': shade(bg, 0.6),
+    '--nav-bg': bg, '--nav-ink': ink, '--nav-cta': ink,
+  } as CSSProperties
+
+  const who = p ? [p.for_name ? `FOR ${p.for_name.toUpperCase()}` : null, p.from_name ? `FROM ${p.from_name.toUpperCase()}` : null].filter(Boolean).join(' · ') : ''
 
   return (
-    <div className="min-h-dvh bg-[#F7F2E8] text-[#1A2B2A] flex flex-col items-center px-6 py-12">
-      <div className="w-full max-w-md">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-9 h-9 rounded-xl bg-[#00605A] flex items-center justify-center"><GiftIcon size={18} className="text-[#F7F2E8]" /></div>
-          <span className="text-[13px] font-extrabold tracking-[0.3em] text-[#0C2E29]">STAMPD</span>
-        </div>
+    <SiteShell style={vars}>
+      <main>
+        <section className="giftpage">
+          <div className="wrap split">
+            <div>
+              <p className="ask">{p?.from_name ? `${p.from_name} sent you a gift card` : "You've got a gift card"}</p>
+              <h1 className="big" style={{ marginTop: 18 }}>
+                {p
+                  ? claimed
+                    ? <>This gift card <em>has already been added.</em></>
+                    : <>{dollars(p.amount_cents)} at {p.business_name}, <em>waiting for you.</em></>
+                  : <>Someone sent you <em>a gift card on Stampd.</em></>}
+              </h1>
 
-        <p className="text-[12px] font-bold tracking-widest text-[#00605A] mb-3">
-          {p?.from_name ? `${p.from_name.toUpperCase()} SENT YOU A GIFT CARD` : "YOU'VE GOT A GIFT CARD"}
-        </p>
-        <h1 className="text-[30px] font-extrabold tracking-[-0.03em] leading-[1.1] mb-5">{title}</h1>
+              {!claimed && (
+                <>
+                  <p className="sub">Add it to the Stampd app to use it. Show your code at the counter and {shop} takes it off your balance, a bit at a time.</p>
+                  <div className="actions" style={{ marginTop: 22 }}>
+                    <a className="btn" href={deepLink}><Smartphone />Open in Stampd</a>
+                    <a className="btn line" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">App Store</a>
+                    <a className="btn line" href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">Google Play</a>
+                  </div>
+                </>
+              )}
 
-        {p && (
-          <GiftCardFace
-            className="mb-5"
-            businessName={p.business_name} logoUrl={p.logo_url} color={p.card_color}
-            amountCents={p.amount_cents} forName={p.for_name} fromName={p.from_name} note={p.note}
-          />
-        )}
+              {!claimed && clean && (
+                <div className="codebox">
+                  <span className="tag" style={{ color: 'inherit', opacity: 0.75 }}>Your code</span>
+                  <b>{pretty}</b>
+                  <p>New to Stampd? Get the app, sign up, then open Rewards and tap "Have a gift card code?"</p>
+                </div>
+              )}
 
-        {!claimed && (
-          <p className="text-[14.5px] text-[#556570] leading-relaxed mb-6">
-            Add it to the Stampd app to use it. Show your code at the counter and {p?.business_name ?? 'the shop'} takes it off your balance, a bit at a time.
-          </p>
-        )}
+              {preview === 'missing' && (
+                <p className="fine">We couldn't find a gift card for this link. Check the code in your message, or ask the business that sold it.</p>
+              )}
 
-        {!claimed && (
-          <div className="flex flex-col gap-3">
-            <a href={deepLink} className="h-12 rounded-full bg-[#00605A] text-white text-[14px] font-bold flex items-center justify-center gap-2 hover:bg-[#024D48]">
-              <Smartphone size={16} /> Open in Stampd
-            </a>
-            <div className="grid grid-cols-2 gap-3">
-              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="h-12 rounded-full border border-[#1A2B2A]/15 bg-white text-[14px] font-bold flex items-center justify-center hover:bg-[#F7F2E8]">App Store</a>
-              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="h-12 rounded-full border border-[#1A2B2A]/15 bg-white text-[14px] font-bold flex items-center justify-center hover:bg-[#F7F2E8]">Google Play</a>
+              <p className="fine">{p ? p.business_name : 'The business that sold the card'} keeps the money and honours the balance. Stampd keeps the record. Questions about the card go to {p ? p.business_name : 'them'}.</p>
             </div>
+
+            {p && (
+              <div className="object">
+                <div className="gcard">
+                  <div className="ribbon">GIFT</div>
+                  <div className="card-head">
+                    <div className={`tile${p.logo_url ? '' : ' initials'}`}>
+                      {p.logo_url ? <img alt="" src={p.logo_url} /> : p.business_name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div><div className="card-name">{p.business_name}</div><div className="card-cat">Gift card</div></div>
+                  </div>
+                  <div className="amount">{money(p.amount_cents)}</div>
+                  {who && <div className="who">{who}</div>}
+                  {p.note && <div className="note">{p.note}</div>}
+                  <div className="only"><span>{p.business_name.toUpperCase()} ONLY</span><span>STAMPD</span></div>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-
-        {!claimed && clean && (
-          <div className="rounded-2xl bg-white border border-black/5 p-4 mt-6">
-            <p className="text-[11px] font-bold tracking-widest text-[#74807E] mb-1.5">NEW TO STAMPD?</p>
-            <p className="text-[13px] text-[#556570] leading-relaxed">
-              Get the app, sign up, then open <b>Rewards</b> and tap <b>Have a gift card code?</b> Your code is{' '}
-              <span className="font-mono font-extrabold text-[#0C2E29] select-all">{pretty}</span>.
-            </p>
-          </div>
-        )}
-
-        {preview === 'missing' && (
-          <p className="text-[13px] text-[#74807E] mt-2">We couldn't find a gift card for this link. Check the code in your message, or ask the shop that sold it.</p>
-        )}
-
-        <p className="mt-8 text-[12px] text-[#74807E] leading-relaxed">
-          The shop that sold the card keeps the money and honours the balance. Stampd keeps the record. Questions about the card go to the shop.
-        </p>
-      </div>
-    </div>
+        </section>
+      </main>
+    </SiteShell>
   )
 }

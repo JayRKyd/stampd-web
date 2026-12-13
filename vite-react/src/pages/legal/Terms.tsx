@@ -5,7 +5,7 @@ const SUPPORT_EMAIL = 'support@stampdbahamas.com'
 export default function Terms() {
   return (
     <LegalLayout title="Terms of Service" lastUpdated="July 18, 2026">
-      <p className="text-[15px] text-gray-600 leading-relaxed">
+      <p>
         These Terms of Service ("Terms") govern your use of the Stampd Bahamas app and website
         ("Stampd"), operated by Rykno Tech Solutions in The Bahamas. By creating an account or using
         Stampd, you agree to these Terms. If you do not agree, please do not use the service.
@@ -36,7 +36,7 @@ export default function Terms() {
         </p>
       </Section>
 
-      <Section heading="Rewards are between you and the business">
+      <Section heading="Rewards are between you and the business" highlight="The part that matters most">
         <p>
           This is important. Rewards, discounts, and offers are provided by the individual businesses,
           not by Stampd. Each business is responsible for honoring its own rewards and for the quality
@@ -121,7 +121,7 @@ export default function Terms() {
       <Section heading="Contact us">
         <p>
           Questions about these Terms? Email{' '}
-          <a className="text-brand-600 font-medium hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </Section>
     </LegalLayout>
