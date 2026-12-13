@@ -285,6 +285,10 @@
 .mk .doc > .wrap { grid-template-columns: minmax(0, 1fr); }
 .mk .toc { position: static; }
 .mk .foot .push { margin-left: 0; }
+.mk .foot > .wrap { flex-wrap: wrap; column-gap: min(16px, 3.4vw); row-gap: 12px; font-size: min(13.5px, 3.3vw); }
+.mk .foot a, .mk .foot span { white-space: nowrap; }
+.mk .foot .wordmark { font-size: min(20px, 5vw); }
+.mk .foot > .wrap > span { flex-basis: 100%; font-size: min(12.5px, 3.05vw); }
 }
 @media (prefers-reduced-motion: reduce) {
 .mk *, .mk *::before, .mk *::after { animation: none !important; transition: none !important; }
